@@ -1,0 +1,48 @@
+{% extends "monitor/base.html" %}
+{% block titulo %}Hosts — BMC Testing{% endblock %}
+
+{% block conteudo %}
+<div class="page-header">
+    <h1>Hosts cadastrados</h1>
+    <a href="{% url 'monitor:host_create' %}" class="btn">+ Novo host</a>
+</div>
+
+{% if hosts %}
+<table>
+    <thead>
+        <tr>
+            <th>Hostname</th>
+            <th>IP</th>
+            <th>Modelo</th>
+            <th>Datacenter</th>
+            <th>Monitorando</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for host in hosts %}
+        <tr>
+            <td><a href="{% url 'monitor:host_detail' host.pk %}">{{ host.hostname }}</a></td>
+            <td>{{ host.ip }}</td>
+            <td>{{ host.modelo|default:"—" }}</td>
+            <td>{{ host.datacenter|default:"—" }}</td>
+            <td>{% if host.ativo %}Sim{% else %}Não{% endif %}</td>
+            <td>
+                <a href="{% url 'monitor:host_edit' host.pk %}" class="btn secundario pequeno">Editar</a>
+                <form method="post" action="{% url 'monitor:host_delete' host.pk %}" style="display:inline"
+                      onsubmit="return confirm('Remover {{ host.hostname }}?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn perigo pequeno">Remover</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="vazio">
+    Nenhum host cadastrado.<br><br>
+    <a href="{% url 'monitor:host_create' %}" class="btn">Cadastrar o primeiro host</a>
+</div>
+{% endif %}
+{% endblock %}

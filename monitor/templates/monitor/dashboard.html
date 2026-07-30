@@ -1,0 +1,242 @@
+{% extends "monitor/base.html" %}
+{% block titulo %}Dashboard — BMC Testing{% endblock %}
+
+{% block conteudo %}
+{% if execucao_em_andamento %}
+<div id="banner-progresso" style="background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 18px; margin-bottom: 20px; display: flex; align-items: center; gap: 14px;">
+    <div style="width: 16px; height: 16px; border: 2px solid var(--border-color); border-top-color: var(--accent-blue); border-radius: 50%; animation: girar 0.8s linear infinite;"></div>
+    <div style="font-size: 0.88rem;">
+        <span id="progresso-texto">Iniciando verificação...</span>
+    </div>
+</div>
+<style>
+@keyframes girar { to { transform: rotate(360deg); } }
+</style>
+{% endif %}
+
+<div class="page-header">
+    <h1>Dashboard</h1>
+    <form method="post" action="{% url 'monitor:rodar_todos' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn" {% if execucao_em_andamento %}disabled{% endif %}>
+            {% if execucao_em_andamento %}Verificando...{% else %}Testar todos agora{% endif %}
+        </button>
+    </form>
+</div>
+
+<div class="cards-row">
+    <div class="stat-card ok">
+        <div class="valor">{{ resumo.OK }}</div>
+        <div class="rotulo">OK</div>
+    </div>
+    <div class="stat-card alerta">
+        <div class="valor">{{ resumo.ALERTA }}</div>
+        <div class="rotulo">Alerta</div>
+    </div>
+    <div class="stat-card critico">
+        <div class="valor">{{ resumo.CRITICO }}</div>
+        <div class="rotulo">Crítico</div>
+    </div>
+    <div class="stat-card inacessivel">
+        <div class="valor">{{ resumo.INACESSIVEL }}</div>
+        <div class="rotulo">Inacessível</div>
+    </div>
+</div>
+
+{% if linhas %}
+<table>
+    <thead>
+        <tr>
+            <th>Status</th>
+            <th>Host</th>
+            <th>Datacenter</th>
+            <th>Modelo</th>
+            <th>Última verificação</th>
+            <th>Detalhes</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for linha in linhas %}
+        <tr id="linha-host-{{ linha.host.pk }}">
+            <td id="status-{{ linha.host.pk }}">
+                {% if linha.ultimo %}
+                <span class="led-badge {{ linha.ultimo.status|lower }}">
+                    <span class="dot"></span>{{ linha.ultimo.get_status_display }}
+                </span>
+                {% else %}
+                <span class="led-badge sem_dados"><span class="dot"></span>Sem dados</span>
+                {% endif %}
+            </td>
+            <td><a href="{% url 'monitor:host_detail' linha.host.pk %}">{{ linha.host.hostname }}</a><br>
+                <span class="texto-muted">{{ linha.host.ip }}</span></td>
+            <td>{{ linha.host.datacenter|default:"—" }}</td>
+            <td>{{ linha.host.modelo|default:"—" }}</td>
+            <td id="data-{{ linha.host.pk }}">
+                {% if linha.ultimo %}
+                    {{ linha.ultimo.executado_em|date:"d/m/Y H:i" }}
+                {% else %}
+                    <span class="texto-muted">nunca</span>
+                {% endif %}
+            </td>
+            <td id="detalhes-{{ linha.host.pk }}">
+                {% if linha.ultimo.problemas or linha.ultimo.sensores_criticos %}
+                <ul class="problemas-lista">
+                    {% for s in linha.ultimo.sensores_criticos %}
+                    <li class="critico">{{ s }}</li>
+                    {% endfor %}
+                    {% for p in linha.ultimo.problemas %}
+                    <li>{{ p }}</li>
+                    {% endfor %}
+                </ul>
+                {% elif linha.ultimo %}
+                <span class="texto-muted">Nenhum problema</span>
+                {% endif %}
+            </td>
+            <td>
+                <form method="post" action="{% url 'monitor:rodar_check' linha.host.pk %}" class="form-testar-host" data-host-id="{{ linha.host.pk }}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn secundario pequeno">Testar</button>
+                </form>
+                {% if linha.falhou %}
+                <form method="post" action="{% url 'monitor:rodar_check' linha.host.pk %}" class="form-testar-host" data-host-id="{{ linha.host.pk }}" style="margin-top:6px;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn pequeno">Retry</button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="vazio">
+    Nenhum host cadastrado ainda.<br><br>
+    <a href="{% url 'monitor:host_create' %}" class="btn">Cadastrar o primeiro host</a>
+</div>
+{% endif %}
+
+<script>
+function getCookie(nome) {
+    const valor = `; ${document.cookie}`;
+    const partes = valor.split(`; ${nome}=`);
+    if (partes.length === 2) return partes.pop().split(";").shift();
+    return "";
+}
+
+function iniciarAnimacaoLinha(hostId) {
+    const linha = document.getElementById("linha-host-" + hostId);
+    const statusCell = document.getElementById("status-" + hostId);
+    const detalhesCell = document.getElementById("detalhes-" + hostId);
+    if (!linha || !statusCell || !detalhesCell) return;
+
+    linha.classList.add("pulsando");
+    statusCell.innerHTML = '<span class="led-badge testando"><span class="spinner-mini"></span>Testando</span>';
+    detalhesCell.innerHTML = '<span class="texto-muted">Conectando ao BMC...</span>';
+}
+
+async function finalizarAnimacaoLinha(hostId) {
+    const linha = document.getElementById("linha-host-" + hostId);
+    if (!linha) return;
+
+    const r = await fetch(`/hosts/${hostId}/status/?_=` + Date.now(), { cache: "no-store" });
+    const dados = await r.json();
+    if (dados.em_execucao || !dados.resultado) return;
+
+    linha.classList.remove("pulsando");
+    const statusCell = document.getElementById("status-" + hostId);
+    const detalhesCell = document.getElementById("detalhes-" + hostId);
+    const dataCell = document.getElementById("data-" + hostId);
+
+    const st = dados.resultado.status.toLowerCase();
+    statusCell.innerHTML = `<span class="led-badge ${st}"><span class="dot"></span>${dados.resultado.status_display}</span>`;
+    dataCell.textContent = dados.resultado.executado_em;
+
+    const criticos = dados.resultado.sensores_criticos || [];
+    const problemas = dados.resultado.problemas || [];
+    if (criticos.length || problemas.length) {
+        let html = '<ul class="problemas-lista">';
+        criticos.forEach((s) => (html += `<li class="critico">${s}</li>`));
+        problemas.forEach((p) => (html += `<li>${p}</li>`));
+        html += "</ul>";
+        detalhesCell.innerHTML = html;
+    } else {
+        detalhesCell.innerHTML = '<span class="texto-muted">Nenhum problema</span>';
+    }
+}
+
+{% if execucao_em_andamento %}
+const textoProgresso = document.getElementById("progresso-texto");
+let hostAnimandoId = null;
+
+async function atualizarProgresso() {
+    const url = "{% url 'monitor:status_execucao' %}?_=" + Date.now();
+    const r = await fetch(url, { cache: "no-store" });
+    const dados = await r.json();
+
+    if (!dados.em_andamento) {
+        if (hostAnimandoId) {
+            await finalizarAnimacaoLinha(hostAnimandoId);
+        }
+        window.location.reload();
+        return;
+    }
+
+    if (textoProgresso) {
+        const total = dados.total ?? 0;
+        const concluidos = dados.concluidos ?? 0;
+        if (dados.host_atual) {
+            textoProgresso.textContent = `Testando ${dados.host_atual}... (${concluidos}/${total})`;
+        } else {
+            textoProgresso.textContent = `Verificando... (${concluidos}/${total})`;
+        }
+    }
+
+    if (dados.host_atual_id && dados.host_atual_id !== hostAnimandoId) {
+        if (hostAnimandoId) {
+            await finalizarAnimacaoLinha(hostAnimandoId);
+        }
+        iniciarAnimacaoLinha(dados.host_atual_id);
+        hostAnimandoId = dados.host_atual_id;
+    }
+}
+
+atualizarProgresso();
+const intervalo = setInterval(atualizarProgresso, 1500);
+{% endif %}
+
+document.querySelectorAll(".form-testar-host").forEach((form) => {
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const hostId = form.dataset.hostId;
+        const botao = form.querySelector("button");
+        const textoOriginal = botao.textContent;
+
+        iniciarAnimacaoLinha(hostId);
+        botao.disabled = true;
+        botao.textContent = "Testando...";
+
+        await fetch(form.action, {
+            method: "POST",
+            headers: {
+                "X-Requested-With": "fetch",
+                "X-CSRFToken": getCookie("csrftoken"),
+            },
+            body: new FormData(form),
+        });
+
+        const poll = setInterval(async () => {
+            const r = await fetch(`/hosts/${hostId}/status/?_=` + Date.now(), { cache: "no-store" });
+            const dados = await r.json();
+
+            if (!dados.em_execucao && dados.resultado) {
+                clearInterval(poll);
+                await finalizarAnimacaoLinha(hostId);
+                botao.disabled = false;
+                botao.textContent = textoOriginal;
+            }
+        }, 1200);
+    });
+});
+</script>
+{% endblock %}
