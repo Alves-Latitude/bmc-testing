@@ -17,6 +17,13 @@ class Host(models.Model):
         "para produção, migre para variáveis de ambiente ou um cofre (Vault/SOPS).",
     )
     ativo = models.BooleanField("Monitorar", default=True)
+    timeout_sensores = models.PositiveIntegerField(
+        "Timeout de sensores (segundos)",
+        default=60,
+        help_text="Alguns servidores (ex: Dell com muitos discos/PSUs) demoram mais "
+        "para listar sensores via IPMI. Aumente aqui se estiver dando timeout "
+        "só nesse host — o padrão de 60s é suficiente pra maioria.",
+    )
     criado_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -47,7 +54,11 @@ class CheckResult(models.Model):
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, default="OK")
     power_status = models.CharField(max_length=100, blank=True)
     sol_habilitado = models.BooleanField(null=True, blank=True)
+    sol_criptografia = models.BooleanField(null=True, blank=True)
+    sol_autenticacao = models.BooleanField(null=True, blank=True)
+    sol_bruto = models.TextField(blank=True)
     firmware = models.CharField(max_length=100, blank=True)
+    mc_bruto = models.TextField(blank=True)
     problemas = models.JSONField(default=list, blank=True)
     sensores_criticos = models.JSONField(default=list, blank=True)
     sensores_todos = models.JSONField(default=list, blank=True)
@@ -60,3 +71,30 @@ class CheckResult(models.Model):
 
     def __str__(self):
         return f"{self.host.hostname} - {self.status} - {self.executado_em:%d/%m/%Y %H:%M}"
+
+
+class FirmwareMinimo(models.Model):
+    """Versão mínima de firmware esperada por modelo de hardware.
+    Cadastrado via Django Admin — o modelo aqui precisa bater exatamente
+    (ignorando maiúsculas/minúsculas) com o campo 'Modelo' do Host."""
+
+    modelo = models.CharField(
+        "Modelo",
+        max_length=100,
+        unique=True,
+        help_text="Deve corresponder ao campo 'Modelo' cadastrado no Host, ex: 'PowerEdge R6615'.",
+    )
+    versao_minima = models.CharField(
+        "Versão mínima",
+        max_length=50,
+        help_text="Ex: 3.10, 6.10.30.00",
+    )
+    observacoes = models.CharField("Observações", max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["modelo"]
+        verbose_name = "Firmware mínimo"
+        verbose_name_plural = "Firmwares mínimos"
+
+    def __str__(self):
+        return f"{self.modelo} >= {self.versao_minima}"

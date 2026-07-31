@@ -51,6 +51,7 @@
             <th>Host</th>
             <th>Datacenter</th>
             <th>Modelo</th>
+            <th>SOL</th>
             <th>Última verificação</th>
             <th>Detalhes</th>
             <th></th>
@@ -72,6 +73,17 @@
                 <span class="texto-muted">{{ linha.host.ip }}</span></td>
             <td>{{ linha.host.datacenter|default:"—" }}</td>
             <td>{{ linha.host.modelo|default:"—" }}</td>
+            <td id="sol-{{ linha.host.pk }}">
+                {% if linha.ultimo and linha.ultimo.sol_habilitado is not None %}
+                    {% if linha.ultimo.sol_habilitado %}
+                    <span class="led-badge ok"><span class="dot"></span>Habilitado</span>
+                    {% else %}
+                    <span class="led-badge alerta"><span class="dot"></span>Desabilitado</span>
+                    {% endif %}
+                {% else %}
+                <span class="led-badge sem_dados"><span class="dot"></span>—</span>
+                {% endif %}
+            </td>
             <td id="data-{{ linha.host.pk }}">
                 {% if linha.ultimo %}
                     {{ linha.ultimo.executado_em|date:"d/m/Y H:i" }}
@@ -147,10 +159,22 @@ async function finalizarAnimacaoLinha(hostId) {
     const statusCell = document.getElementById("status-" + hostId);
     const detalhesCell = document.getElementById("detalhes-" + hostId);
     const dataCell = document.getElementById("data-" + hostId);
+    const solCell = document.getElementById("sol-" + hostId);
 
     const st = dados.resultado.status.toLowerCase();
     statusCell.innerHTML = `<span class="led-badge ${st}"><span class="dot"></span>${dados.resultado.status_display}</span>`;
     dataCell.textContent = dados.resultado.executado_em;
+
+    if (solCell) {
+        const sol = dados.resultado.sol_habilitado;
+        if (sol === true) {
+            solCell.innerHTML = '<span class="led-badge ok"><span class="dot"></span>Habilitado</span>';
+        } else if (sol === false) {
+            solCell.innerHTML = '<span class="led-badge alerta"><span class="dot"></span>Desabilitado</span>';
+        } else {
+            solCell.innerHTML = '<span class="led-badge sem_dados"><span class="dot"></span>—</span>';
+        }
+    }
 
     const criticos = dados.resultado.sensores_criticos || [];
     const problemas = dados.resultado.problemas || [];

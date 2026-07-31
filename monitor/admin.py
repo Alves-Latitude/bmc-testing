@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import CheckResult, Host
+from .models import CheckResult, FirmwareMinimo, Host
 
 
 @admin.register(Host)
@@ -15,3 +15,9 @@ class CheckResultAdmin(admin.ModelAdmin):
     list_display = ("host", "status", "executado_em", "tempo_resposta")
     list_filter = ("status",)
     date_hierarchy = "executado_em"
+
+
+@admin.register(FirmwareMinimo)
+class FirmwareMinimoAdmin(admin.ModelAdmin):
+    list_display = ("modelo", "versao_minima", "observacoes")
+    search_fields = ("modelo",)

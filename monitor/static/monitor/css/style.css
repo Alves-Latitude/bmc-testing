@@ -123,6 +123,37 @@ a:hover { text-decoration: underline; }
 .stat-card.critico .valor { color: var(--led-critico); }
 .stat-card.inacessivel .valor { color: var(--led-inacessivel); }
 
+.resumo-card {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 14px 16px;
+}
+
+.resumo-card .rotulo {
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+}
+
+.resumo-card .valor {
+    font-size: 1rem;
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+
+.resumo-card .desde {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+}
+
+.resumo-card.ok .valor { color: var(--led-ok); }
+.resumo-card.alerta .valor { color: var(--led-alerta); }
+.resumo-card.critico .valor { color: var(--led-critico); }
+.resumo-card.inacessivel .valor { color: var(--led-inacessivel); }
+
 table {
     width: 100%;
     border-collapse: collapse;
@@ -220,6 +251,7 @@ tr:hover td { background: var(--bg-panel-alt); }
 
 .form-group input[type=text],
 .form-group input[type=password],
+.form-group input[type=number],
 .form-group input[type=checkbox] {
     background: var(--bg-panel-alt);
     border: 1px solid var(--border-color);
@@ -231,6 +263,8 @@ tr:hover td { background: var(--bg-panel-alt); }
 }
 
 .form-group input[type=checkbox] { width: auto; }
+
+#id_senha { padding-right: 38px; }
 
 .help-text { color: var(--text-muted); font-size: 0.78rem; margin-top: 4px; }
 

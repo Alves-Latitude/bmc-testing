@@ -14,6 +14,72 @@
     {{ host.modelo|default:"Modelo não informado" }} · {{ host.datacenter|default:"DC não informado" }}
 </p>
 
+{% if resumo_estabilidade %}
+<div class="cards-row" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
+    <div class="resumo-card {{ resumo_estabilidade.status_classe }}">
+        <div class="rotulo">Status atual</div>
+        <div class="valor">{{ resumo_estabilidade.status_valor_display }}</div>
+        <div class="desde">
+            {% if resumo_estabilidade.status_desde %}
+                {% if resumo_estabilidade.status_aprox %}há pelo menos{% else %}há{% endif %} {{ resumo_estabilidade.status_desde|timesince }}
+            {% else %}sem dados{% endif %}
+        </div>
+    </div>
+    <div class="resumo-card">
+        <div class="rotulo">Firmware</div>
+        <div class="valor">{{ resumo_estabilidade.firmware_valor|default:"—" }}</div>
+        <div class="desde">
+            {% if resumo_estabilidade.firmware_desde %}
+                estável {% if resumo_estabilidade.firmware_aprox %}há pelo menos{% else %}há{% endif %} {{ resumo_estabilidade.firmware_desde|timesince }}
+            {% else %}sem dados{% endif %}
+        </div>
+    </div>
+    <div class="resumo-card {{ resumo_estabilidade.sol_classe }}">
+        <div class="rotulo">SOL</div>
+        <div class="valor">
+            {% if resumo_estabilidade.sol_valor is None %}—
+            {% elif resumo_estabilidade.sol_valor %}Habilitado
+            {% else %}Desabilitado{% endif %}
+        </div>
+        <div class="desde">
+            {% if resumo_estabilidade.sol_desde %}
+                {% if resumo_estabilidade.sol_aprox %}há pelo menos{% else %}há{% endif %} {{ resumo_estabilidade.sol_desde|timesince }}
+            {% else %}sem dados{% endif %}
+        </div>
+    </div>
+    <div class="resumo-card {{ resumo_estabilidade.power_classe }}">
+        <div class="rotulo">Energia</div>
+        <div class="valor">{{ resumo_estabilidade.power_valor|default:"—" }}</div>
+        <div class="desde">
+            {% if resumo_estabilidade.power_desde %}
+                {% if resumo_estabilidade.power_aprox %}há pelo menos{% else %}há{% endif %} {{ resumo_estabilidade.power_desde|timesince }}
+            {% else %}sem dados{% endif %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if diff %}
+<h3 style="margin-top:32px;">O que mudou desde a verificação anterior ({{ diff.anterior_data|date:"d/m/Y H:i" }})</h3>
+{% if diff.houve_mudanca %}
+<ul class="problemas-lista" style="font-size:0.85rem;">
+    {% if diff.status_mudou %}<li>Status: {{ diff.status_anterior }} → {{ diff.status_atual }}</li>{% endif %}
+    {% if diff.power_mudou %}<li>Energia: {{ diff.power_anterior }} → {{ diff.power_atual }}</li>{% endif %}
+    {% if diff.sol_mudou %}
+    <li>SOL: {% if diff.sol_anterior %}Habilitado{% elif diff.sol_anterior is None %}—{% else %}Desabilitado{% endif %}
+        → {% if diff.sol_atual %}Habilitado{% elif diff.sol_atual is None %}—{% else %}Desabilitado{% endif %}</li>
+    {% endif %}
+    {% if diff.firmware_mudou %}<li>Firmware: {{ diff.firmware_anterior }} → {{ diff.firmware_atual }}</li>{% endif %}
+    {% for s in diff.sensores_pioraram %}<li class="critico">Novo sensor crítico: {{ s }}</li>{% endfor %}
+    {% for s in diff.sensores_melhoraram %}<li>Sensor normalizado: {{ s }}</li>{% endfor %}
+    {% for p in diff.problemas_novos %}<li class="critico">Novo problema: {{ p }}</li>{% endfor %}
+    {% for p in diff.problemas_resolvidos %}<li>Problema resolvido: {{ p }}</li>{% endfor %}
+</ul>
+{% else %}
+<p class="texto-muted">Nada mudou desde a verificação anterior.</p>
+{% endif %}
+{% endif %}
+
 {% if sensores %}
 <h3 style="margin-top:32px;">Sensores (última verificação — {{ ultimo.executado_em|date:"d/m/Y H:i:s" }})</h3>
 <table>
@@ -40,6 +106,23 @@
 </table>
 {% endif %}
 
+{% if ultimo.sol_bruto %}
+<h3 style="margin-top:32px;">Saída bruta do comando (prova) — {{ ultimo.executado_em|date:"d/m/Y H:i:s" }}</h3>
+<p class="texto-muted" style="margin-top:-6px;">
+    Resultado literal de <code>ipmitool sol info</code>, sem interpretação — pra você conferir com os próprios olhos.
+</p>
+<pre style="background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; overflow-x: auto; font-size: 0.82rem; line-height: 1.6; color: var(--text-primary);">{{ ultimo.sol_bruto }}</pre>
+{% endif %}
+
+{% if ultimo.mc_bruto %}
+<h3 style="margin-top:32px;">Informações do BMC (mc info) — {{ ultimo.executado_em|date:"d/m/Y H:i:s" }}</h3>
+<p class="texto-muted" style="margin-top:-6px;">
+    Saída completa de <code>ipmitool mc info</code>. Alguns fabricantes incluem aqui data de build
+    e revisões auxiliares de firmware — o conteúdo varia conforme o modelo do BMC.
+</p>
+<pre style="background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; overflow-x: auto; font-size: 0.82rem; line-height: 1.6; color: var(--text-primary);">{{ ultimo.mc_bruto }}</pre>
+{% endif %}
+
 <h3 style="margin-top:32px;">Histórico de verificações</h3>
 
 {% if historico %}
@@ -63,7 +146,15 @@
             <td>{{ r.power_status|default:"—" }}</td>
             <td>
                 {% if r.sol_habilitado is None %}—
-                {% elif r.sol_habilitado %}Habilitado
+                {% elif r.sol_habilitado %}
+                    Habilitado
+                    {% if r.sol_criptografia or r.sol_autenticacao %}
+                    <br><span class="texto-muted" style="font-size:11px;">
+                        {% if r.sol_criptografia %}criptografado{% endif %}
+                        {% if r.sol_criptografia and r.sol_autenticacao %} · {% endif %}
+                        {% if r.sol_autenticacao %}autenticado{% endif %}
+                    </span>
+                    {% endif %}
                 {% else %}Desabilitado{% endif %}
             </td>
             <td>{{ r.firmware|default:"—" }}</td>

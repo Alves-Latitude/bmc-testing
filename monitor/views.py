@@ -7,9 +7,11 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from .forms import HostForm
+from .firmware_checker import verificar_firmware
 from .ipmi_checker import ESTADOS_CRITICOS, checar_host
 from .models import CheckResult, Host
 
+# Trava simples para não disparar duas rodadas de "testar todos" ao mesmo tempo
 _lock_execucao = threading.Lock()
 _execucao_em_andamento = {"ativo": False}
 _progresso = {"total": 0, "concluidos": 0, "host_atual": "", "host_atual_id": None}
@@ -22,7 +24,11 @@ def _salvar_resultado(host, dados):
         status=dados["status"],
         power_status=dados["power_status"],
         sol_habilitado=dados["sol_habilitado"],
+        sol_criptografia=dados["sol_criptografia"],
+        sol_autenticacao=dados["sol_autenticacao"],
+        sol_bruto=dados["sol_bruto"],
         firmware=dados["firmware"],
+        mc_bruto=dados["mc_bruto"],
         problemas=dados["problemas"],
         sensores_criticos=dados["sensores_criticos"],
         sensores_todos=dados["sensores_todos"],
@@ -36,6 +42,7 @@ def _rodar_check_async(host_id):
     try:
         host = Host.objects.get(pk=host_id)
         dados = checar_host(host)
+        verificar_firmware(host, dados)
         _salvar_resultado(host, dados)
     finally:
         _hosts_em_execucao.discard(host_id)
@@ -49,6 +56,7 @@ def _rodar_todos_async(host_ids):
             _progresso["host_atual"] = host.hostname
             _progresso["host_atual_id"] = host.pk
             dados = checar_host(host)
+            verificar_firmware(host, dados)
             _salvar_resultado(host, dados)
             _progresso["concluidos"] += 1
     finally:
@@ -74,6 +82,7 @@ def dashboard(request):
             "falhou": bool(ultimo and ultimo.status != "OK"),
         })
 
+    # Ordena: crítico/inacessível primeiro
     prioridade = {"CRITICO": 0, "INACESSIVEL": 1, "ALERTA": 2, "OK": 3}
     linhas.sort(key=lambda x: prioridade.get(x["ultimo"].status if x["ultimo"] else "OK", 4))
 
@@ -124,9 +133,97 @@ def host_delete(request, pk):
     return redirect("monitor:host_list")
 
 
+def _desde_quando(host, campo, limite=500):
+    """
+    Descobre o valor atual de um campo (ex: 'firmware', 'sol_habilitado') e desde
+    quando ele está nesse valor, andando para trás no histórico do host.
+
+    Retorna (valor_atual, data_desde, aproximado).
+    'aproximado' é True se batemos no limite de registros sem achar a mudança
+    real (ou seja, pode estar estável há ainda mais tempo do que mostramos).
+    """
+    resultados = list(host.resultados.order_by("-executado_em")[:limite])
+    if not resultados:
+        return None, None, False
+
+    valor_atual = getattr(resultados[0], campo)
+    data_desde = resultados[0].executado_em
+    aproximado = False
+
+    for r in resultados[1:]:
+        if getattr(r, campo) != valor_atual:
+            break
+        data_desde = r.executado_em
+    else:
+        # Percorreu tudo sem achar mudança — se bateu no limite, é aproximado
+        if len(resultados) == limite:
+            aproximado = True
+
+    return valor_atual, data_desde, aproximado
+
+
+def _classe_bool(valor, verdadeiro="ok", falso="alerta"):
+    """Retorna a classe CSS de cor para um valor booleano (ou vazio se None)."""
+    if valor is None:
+        return ""
+    return verdadeiro if valor else falso
+
+
+def _classe_power(power_valor):
+    """Retorna 'ok' se o texto indicar energia ligada, 'alerta' se desligada."""
+    if not power_valor:
+        return ""
+    baixo = power_valor.lower()
+    if "on" in baixo:
+        return "ok"
+    if "off" in baixo:
+        return "alerta"
+    return ""
+
+
+def calcular_diff(atual, anterior):
+    """Compara dois CheckResult consecutivos e retorna um dicionário
+    descrevendo o que mudou entre eles."""
+    problemas_atual = set(atual.problemas or [])
+    problemas_anterior = set(anterior.problemas or [])
+    sensores_atual = set(atual.sensores_criticos or [])
+    sensores_anterior = set(anterior.sensores_criticos or [])
+
+    diff = {
+        "anterior_data": anterior.executado_em,
+        "status_mudou": atual.status != anterior.status,
+        "status_anterior": anterior.get_status_display(),
+        "status_atual": atual.get_status_display(),
+        "power_mudou": atual.power_status != anterior.power_status,
+        "power_anterior": anterior.power_status or "—",
+        "power_atual": atual.power_status or "—",
+        "sol_mudou": atual.sol_habilitado != anterior.sol_habilitado,
+        "sol_anterior": anterior.sol_habilitado,
+        "sol_atual": atual.sol_habilitado,
+        "firmware_mudou": atual.firmware != anterior.firmware,
+        "firmware_anterior": anterior.firmware or "—",
+        "firmware_atual": atual.firmware or "—",
+        "sensores_pioraram": sorted(sensores_atual - sensores_anterior),
+        "sensores_melhoraram": sorted(sensores_anterior - sensores_atual),
+        "problemas_novos": sorted(problemas_atual - problemas_anterior),
+        "problemas_resolvidos": sorted(problemas_anterior - problemas_atual),
+    }
+    diff["houve_mudanca"] = any([
+        diff["status_mudou"],
+        diff["power_mudou"],
+        diff["sol_mudou"],
+        diff["firmware_mudou"],
+        diff["sensores_pioraram"],
+        diff["sensores_melhoraram"],
+        diff["problemas_novos"],
+        diff["problemas_resolvidos"],
+    ])
+    return diff
+
+
 def host_detail(request, pk):
     host = get_object_or_404(Host, pk=pk)
-    historico = host.resultados.all()[:30]
+    historico = list(host.resultados.all()[:30])
     ultimo = host.ultimo_resultado
 
     sensores = []
@@ -141,16 +238,50 @@ def host_detail(request, pk):
                 classe = "neutro"
             sensores.append({**s, "classe": classe})
 
+    diff = None
+    if len(historico) >= 2:
+        diff = calcular_diff(historico[0], historico[1])
+
+    resumo_estabilidade = None
+    if ultimo:
+        status_valor, status_desde, status_aprox = _desde_quando(host, "status")
+        firmware_valor, firmware_desde, firmware_aprox = _desde_quando(host, "firmware")
+        sol_valor, sol_desde, sol_aprox = _desde_quando(host, "sol_habilitado")
+        power_valor, power_desde, power_aprox = _desde_quando(host, "power_status")
+
+        resumo_estabilidade = {
+            "status_valor": status_valor,
+            "status_valor_display": dict(CheckResult.STATUS_CHOICES).get(status_valor, status_valor),
+            "status_classe": (status_valor or "").lower(),
+            "status_desde": status_desde,
+            "status_aprox": status_aprox,
+            "firmware_valor": firmware_valor,
+            "firmware_desde": firmware_desde,
+            "firmware_aprox": firmware_aprox,
+            "sol_valor": sol_valor,
+            "sol_classe": _classe_bool(sol_valor),
+            "sol_desde": sol_desde,
+            "sol_aprox": sol_aprox,
+            "power_valor": power_valor,
+            "power_classe": _classe_power(power_valor),
+            "power_desde": power_desde,
+            "power_aprox": power_aprox,
+        }
+
     return render(request, "monitor/host_detail.html", {
         "host": host,
         "historico": historico,
         "ultimo": ultimo,
         "sensores": sensores,
+        "diff": diff,
+        "resumo_estabilidade": resumo_estabilidade,
     })
 
 
 @require_POST
 def rodar_check(request, pk):
+    """Dispara o check de um host em background.
+    Se chamado via fetch (JS), responde JSON. Senão, redireciona (fallback sem JS)."""
     host = get_object_or_404(Host, pk=pk)
     thread = threading.Thread(target=_rodar_check_async, args=(host.pk,), daemon=True)
     thread.start()
@@ -163,6 +294,7 @@ def rodar_check(request, pk):
 
 
 def host_status(request, pk):
+    """Endpoint de polling por host individual, usado pela animação de linha no dashboard."""
     host = get_object_or_404(Host, pk=pk)
     em_execucao = host.pk in _hosts_em_execucao
 
@@ -176,6 +308,7 @@ def host_status(request, pk):
                 "executado_em": ultimo.executado_em.strftime("%d/%m/%Y %H:%M"),
                 "problemas": ultimo.problemas,
                 "sensores_criticos": ultimo.sensores_criticos,
+                "sol_habilitado": ultimo.sol_habilitado,
             }
 
     return JsonResponse({"em_execucao": em_execucao, "resultado": resultado})
@@ -183,6 +316,7 @@ def host_status(request, pk):
 
 @require_POST
 def rodar_todos(request):
+    """Dispara o check de todos os hosts ativos em background."""
     with _lock_execucao:
         if _execucao_em_andamento["ativo"]:
             messages.warning(request, "Já existe uma verificação em andamento.")
@@ -197,6 +331,7 @@ def rodar_todos(request):
 
 
 def status_execucao(request):
+    """Endpoint de polling: informa progresso da verificação em andamento."""
     return JsonResponse({
         "em_andamento": _execucao_em_andamento["ativo"],
         "total": _progresso["total"],
