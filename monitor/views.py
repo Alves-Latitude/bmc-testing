@@ -40,7 +40,10 @@ def _salvar_resultado(host, dados):
 def _rodar_check_async(host_id):
     _hosts_em_execucao.add(host_id)
     try:
-        host = Host.objects.get(pk=host_id)
+        try:
+            host = Host.objects.get(pk=host_id)
+        except Host.DoesNotExist:
+            return
         dados = checar_host(host)
         verificar_firmware(host, dados)
         _salvar_resultado(host, dados)
@@ -52,7 +55,12 @@ def _rodar_todos_async(host_ids):
     _progresso.update(total=len(host_ids), concluidos=0, host_atual="", host_atual_id=None)
     try:
         for host_id in host_ids:
-            host = Host.objects.get(pk=host_id)
+            try:
+                host = Host.objects.get(pk=host_id)
+            except Host.DoesNotExist:
+                # Host foi removido enquanto a verificação em lote estava rodando — ignora e segue
+                _progresso["concluidos"] += 1
+                continue
             _progresso["host_atual"] = host.hostname
             _progresso["host_atual_id"] = host.pk
             dados = checar_host(host)
@@ -122,7 +130,21 @@ def host_edit(request, pk):
             return redirect("monitor:host_list")
     else:
         form = HostForm(instance=host)
-    return render(request, "monitor/host_form.html", {"form": form, "titulo": f"Editar {host.hostname}"})
+
+    ultimo_tempo = None
+    sugestao_timeout = None
+    ultimo = host.ultimo_resultado
+    if ultimo and ultimo.tempo_resposta:
+        ultimo_tempo = ultimo.tempo_resposta
+        # Sugere o tempo medido + 30s de margem, arredondado para a dezena acima
+        sugestao_timeout = int(((ultimo_tempo + 30) // 10) + 1) * 10
+
+    return render(request, "monitor/host_form.html", {
+        "form": form,
+        "titulo": f"Editar {host.hostname}",
+        "ultimo_tempo": ultimo_tempo,
+        "sugestao_timeout": sugestao_timeout,
+    })
 
 
 @require_POST

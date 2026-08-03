@@ -32,6 +32,12 @@
         {{ field }}
         {% endif %}
         {% if field.help_text %}<div class="help-text">{{ field.help_text }}</div>{% endif %}
+        {% if field.name == "timeout_sensores" and ultimo_tempo %}
+        <div class="help-text" style="color: var(--accent-blue); margin-top: 6px;">
+            A última verificação completa deste host levou <strong>{{ ultimo_tempo|floatformat:1 }}s</strong>.
+            Sugestão: configure pelo menos <strong>{{ sugestao_timeout }}s</strong> (com margem de segurança).
+        </div>
+        {% endif %}
         {% for erro in field.errors %}<div class="help-text" style="color:var(--led-critico);">{{ erro }}</div>{% endfor %}
     </div>
     {% endfor %}
