@@ -8,7 +8,13 @@
 </div>
 
 {% if hosts %}
-<table>
+<div style="margin-bottom:16px; display:flex; gap:10px; align-items:center;">
+    <input type="text" id="busca-hosts" placeholder="Buscar por hostname, IP, modelo ou datacenter..."
+           style="flex:1; max-width:360px; background: var(--bg-panel-alt); border: 1px solid var(--border-color); color: var(--text-primary); padding: 9px 12px; border-radius: 6px; font-size: 0.85rem;">
+    <span id="contador-busca" class="texto-muted" style="font-size:0.8rem;"></span>
+</div>
+
+<table id="tabela-hosts">
     <thead>
         <tr>
             <th>Hostname</th>
@@ -21,7 +27,7 @@
     </thead>
     <tbody>
         {% for host in hosts %}
-        <tr>
+        <tr data-busca="{{ host.hostname|lower }} {{ host.ip }} {{ host.modelo|default:''|lower }} {{ host.datacenter|default:''|lower }}">
             <td><a href="{% url 'monitor:host_detail' host.pk %}">{{ host.hostname }}</a></td>
             <td>{{ host.ip }}</td>
             <td>{{ host.modelo|default:"—" }}</td>
@@ -39,10 +45,40 @@
         {% endfor %}
     </tbody>
 </table>
+<div id="vazio-busca" class="vazio" style="display:none;">Nenhum host encontrado para essa busca.</div>
 {% else %}
 <div class="vazio">
     Nenhum host cadastrado.<br><br>
     <a href="{% url 'monitor:host_create' %}" class="btn">Cadastrar o primeiro host</a>
 </div>
 {% endif %}
+
+<script>
+(function () {
+    const input = document.getElementById("busca-hosts");
+    const linhas = document.querySelectorAll("#tabela-hosts tbody tr");
+    const contador = document.getElementById("contador-busca");
+    const vazio = document.getElementById("vazio-busca");
+    const tabela = document.getElementById("tabela-hosts");
+    if (!input) return;
+
+    function aplicarFiltro() {
+        const termo = input.value.trim().toLowerCase();
+        let visiveis = 0;
+
+        linhas.forEach((linha) => {
+            const alvo = linha.dataset.busca || "";
+            const mostrar = !termo || alvo.includes(termo);
+            linha.style.display = mostrar ? "" : "none";
+            if (mostrar) visiveis++;
+        });
+
+        contador.textContent = termo ? `${visiveis} de ${linhas.length} host(s)` : "";
+        tabela.style.display = visiveis === 0 && termo ? "none" : "";
+        vazio.style.display = visiveis === 0 && termo ? "block" : "none";
+    }
+
+    input.addEventListener("input", aplicarFiltro);
+})();
+</script>
 {% endblock %}
