@@ -15,4 +15,6 @@ urlpatterns = [
     path("hosts/<int:pk>/status/", views.host_status, name="host_status"),
     path("testar-todos/", views.rodar_todos, name="rodar_todos"),
     path("status-execucao/", views.status_execucao, name="status_execucao"),
+    path("exportar/csv/", views.exportar_csv, name="exportar_csv"),
+    path("exportar/pdf/", views.exportar_pdf, name="exportar_pdf"),
 ]

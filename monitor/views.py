@@ -1,9 +1,12 @@
+import csv
+import io
 import threading
 
 from django.contrib import messages
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .forms import HostForm
@@ -361,3 +364,130 @@ def status_execucao(request):
         "host_atual": _progresso["host_atual"],
         "host_atual_id": _progresso["host_atual_id"],
     })
+
+
+def _linha_relatorio(host):
+    """Monta os dados de uma linha de relatório (CSV/PDF) a partir do último resultado do host."""
+    ultimo = host.ultimo_resultado
+    if not ultimo:
+        return {
+            "hostname": host.hostname,
+            "ip": str(host.ip),
+            "datacenter": host.datacenter or "—",
+            "modelo": host.modelo or "—",
+            "status": "Sem dados",
+            "sol": "—",
+            "firmware": "—",
+            "power": "—",
+            "data": "—",
+            "problemas": "",
+        }
+
+    if ultimo.sol_habilitado is True:
+        sol = "Habilitado"
+    elif ultimo.sol_habilitado is False:
+        sol = "Desabilitado"
+    else:
+        sol = "—"
+
+    problemas_lista = list(ultimo.sensores_criticos or []) + list(ultimo.problemas or [])
+
+    return {
+        "hostname": host.hostname,
+        "ip": str(host.ip),
+        "datacenter": host.datacenter or "—",
+        "modelo": host.modelo or "—",
+        "status": ultimo.get_status_display(),
+        "sol": sol,
+        "firmware": ultimo.firmware or "—",
+        "power": ultimo.power_status or "—",
+        "data": ultimo.executado_em.strftime("%d/%m/%Y %H:%M"),
+        "problemas": "; ".join(problemas_lista) if problemas_lista else "Nenhum",
+    }
+
+
+def exportar_csv(request):
+    """Exporta o último resultado de todos os hosts ativos em CSV."""
+    hosts = Host.objects.filter(ativo=True)
+    agora = timezone.now()
+
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="bmc-testing_{agora:%Y%m%d_%H%M}.csv"'
+    response.write("\ufeff")  # BOM para o Excel abrir acentuação corretamente
+
+    writer = csv.writer(response)
+    writer.writerow([
+        "Hostname", "IP", "Datacenter", "Modelo", "Status", "SOL",
+        "Firmware", "Power", "Última verificação", "Problemas/Sensores críticos",
+    ])
+    for host in hosts:
+        linha = _linha_relatorio(host)
+        writer.writerow([
+            linha["hostname"], linha["ip"], linha["datacenter"], linha["modelo"],
+            linha["status"], linha["sol"], linha["firmware"], linha["power"],
+            linha["data"], linha["problemas"],
+        ])
+
+    return response
+
+
+def exportar_pdf(request):
+    """Exporta o último resultado de todos os hosts ativos em PDF."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    hosts = Host.objects.filter(ativo=True)
+    agora = timezone.now()
+
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=landscape(A4),
+        topMargin=1.3 * cm,
+        bottomMargin=1.3 * cm,
+        leftMargin=1.3 * cm,
+        rightMargin=1.3 * cm,
+    )
+    styles = getSampleStyleSheet()
+    elementos = [
+        Paragraph("BMC Testing — Relatório de Verificação", styles["Title"]),
+        Paragraph(f"Gerado em {agora:%d/%m/%Y %H:%M}", styles["Normal"]),
+        Spacer(1, 0.5 * cm),
+    ]
+
+    cabecalho = ["Host", "IP", "DC", "Modelo", "Status", "SOL", "Firmware", "Última verificação", "Problemas"]
+    dados = [cabecalho]
+
+    for host in hosts:
+        linha = _linha_relatorio(host)
+        dados.append([
+            linha["hostname"], linha["ip"], linha["datacenter"], linha["modelo"],
+            linha["status"], linha["sol"], linha["firmware"], linha["data"], linha["problemas"],
+        ])
+
+    tabela = Table(
+        dados,
+        repeatRows=1,
+        colWidths=[3.4 * cm, 2.6 * cm, 1.8 * cm, 3.2 * cm, 2.2 * cm, 2.2 * cm, 2.6 * cm, 3.2 * cm, 6.4 * cm],
+    )
+    tabela.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cccccc")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f2f2f2")]),
+    ]))
+    elementos.append(tabela)
+    doc.build(elementos)
+
+    buffer.seek(0)
+    filename = f"bmc-testing_{agora:%Y%m%d_%H%M}.pdf"
+    return HttpResponse(
+        buffer.getvalue(),
+        content_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

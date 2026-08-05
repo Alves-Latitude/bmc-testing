@@ -16,12 +16,16 @@
 
 <div class="page-header">
     <h1>Dashboard</h1>
-    <form method="post" action="{% url 'monitor:rodar_todos' %}">
-        {% csrf_token %}
-        <button type="submit" class="btn" {% if execucao_em_andamento %}disabled{% endif %}>
-            {% if execucao_em_andamento %}Verificando...{% else %}Testar todos agora{% endif %}
-        </button>
-    </form>
+    <div style="display:flex; gap:10px;">
+        <a href="{% url 'monitor:exportar_csv' %}" class="btn secundario">Exportar CSV</a>
+        <a href="{% url 'monitor:exportar_pdf' %}" class="btn secundario">Exportar PDF</a>
+        <form method="post" action="{% url 'monitor:rodar_todos' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn" {% if execucao_em_andamento %}disabled{% endif %}>
+                {% if execucao_em_andamento %}Verificando...{% else %}Testar todos agora{% endif %}
+            </button>
+        </form>
+    </div>
 </div>
 
 <div class="cards-row">
