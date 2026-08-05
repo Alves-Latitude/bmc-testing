@@ -1,4 +1,5 @@
 {% extends "monitor/base.html" %}
+{% load static %}
 {% block titulo %}{{ host.hostname }} — BMC Testing{% endblock %}
 
 {% block conteudo %}
@@ -121,6 +122,119 @@
     e revisões auxiliares de firmware — o conteúdo varia conforme o modelo do BMC.
 </p>
 <pre style="background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; overflow-x: auto; font-size: 0.82rem; line-height: 1.6; color: var(--text-primary);">{{ ultimo.mc_bruto }}</pre>
+{% endif %}
+
+{% if grafico_dados %}
+<h3 style="margin-top:32px;">Histórico gráfico</h3>
+
+<div class="cards-row" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom:20px;">
+    <div class="resumo-card {% if uptime_percentual >= 95 %}ok{% elif uptime_percentual >= 80 %}alerta{% else %}critico{% endif %}">
+        <div class="rotulo">Uptime (últimas {{ grafico_dados|length }} verificações)</div>
+        <div class="valor">{{ uptime_percentual }}%</div>
+        <div class="desde">tempo em status OK</div>
+    </div>
+</div>
+
+<div style="background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; margin-bottom: 24px;">
+    <div style="margin-bottom:12px; font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Estabilidade ao longo do tempo</div>
+    <canvas id="grafico-status" height="90"></canvas>
+</div>
+
+<div style="background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; margin-bottom: 32px;">
+    <div style="margin-bottom:12px; font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Tempo de resposta (segundos)</div>
+    <canvas id="grafico-tempo" height="90"></canvas>
+</div>
+
+{{ grafico_dados|json_script:"dados-grafico" }}
+<script src="{% static 'monitor/js/graficos-lib.js' %}"></script>
+<script>
+(function () {
+    const dados = JSON.parse(document.getElementById("dados-grafico").textContent);
+    if (!dados.length) return;
+
+    const cores = { OK: "#3fb950", ALERTA: "#d29922", CRITICO: "#f85149", INACESSIVEL: "#6e7681" };
+    const rotulosEixo = ["Inacessível", "Crítico", "Alerta", "OK"];
+
+    const labels = dados.map((d) => d.data);
+    const valoresStatus = dados.map((d) => d.valor);
+    const coresPontos = dados.map((d) => cores[d.status] || "#6e7681");
+    const tempos = dados.map((d) => d.tempo);
+
+    Chart.defaults.color = "#8b949e";
+    Chart.defaults.borderColor = "#2a323c";
+
+    new Chart(document.getElementById("grafico-status"), {
+        type: "line",
+        data: {
+            labels: labels,
+            datasets: [{
+                label: "Status",
+                data: valoresStatus,
+                stepped: true,
+                borderColor: "#58a6ff",
+                borderWidth: 2,
+                pointBackgroundColor: coresPontos,
+                pointBorderColor: coresPontos,
+                pointRadius: 4,
+                pointHoverRadius: 6,
+                tension: 0,
+            }],
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: (ctx) => dados[ctx.dataIndex].status_label,
+                    },
+                },
+            },
+            scales: {
+                y: {
+                    min: -0.5,
+                    max: 3.5,
+                    ticks: {
+                        stepSize: 1,
+                        callback: (valor) => rotulosEixo[valor] ?? "",
+                    },
+                    grid: { color: "#1c232c" },
+                },
+                x: {
+                    grid: { display: false },
+                    ticks: { maxTicksLimit: 10 },
+                },
+            },
+        },
+    });
+
+    new Chart(document.getElementById("grafico-tempo"), {
+        type: "line",
+        data: {
+            labels: labels,
+            datasets: [{
+                label: "Tempo de resposta (s)",
+                data: tempos,
+                borderColor: "#58a6ff",
+                backgroundColor: "rgba(88, 166, 255, 0.12)",
+                fill: true,
+                borderWidth: 2,
+                pointRadius: 2,
+                pointHoverRadius: 5,
+                tension: 0.25,
+            }],
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+                y: { beginAtZero: true, grid: { color: "#1c232c" } },
+                x: { grid: { display: false }, ticks: { maxTicksLimit: 10 } },
+            },
+        },
+    });
+})();
+</script>
 {% endif %}
 
 <h3 style="margin-top:32px;">Histórico de verificações</h3>

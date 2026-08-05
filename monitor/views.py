@@ -246,6 +246,9 @@ def calcular_diff(atual, anterior):
     return diff
 
 
+STATUS_VALOR_GRAFICO = {"INACESSIVEL": 0, "CRITICO": 1, "ALERTA": 2, "OK": 3}
+
+
 def host_detail(request, pk):
     host = get_object_or_404(Host, pk=pk)
     historico = list(host.resultados.all()[:30])
@@ -293,6 +296,24 @@ def host_detail(request, pk):
             "power_aprox": power_aprox,
         }
 
+    # Dados para o gráfico: ordem cronológica (mais antigo primeiro)
+    historico_cronologico = list(reversed(historico))
+    grafico_dados = [
+        {
+            "data": r.executado_em.strftime("%d/%m %H:%M"),
+            "status": r.status,
+            "status_label": r.get_status_display(),
+            "valor": STATUS_VALOR_GRAFICO.get(r.status, 0),
+            "tempo": round(r.tempo_resposta, 2) if r.tempo_resposta else 0,
+        }
+        for r in historico_cronologico
+    ]
+
+    uptime_percentual = None
+    if historico:
+        ok_count = sum(1 for r in historico if r.status == "OK")
+        uptime_percentual = round((ok_count / len(historico)) * 100, 1)
+
     return render(request, "monitor/host_detail.html", {
         "host": host,
         "historico": historico,
@@ -300,6 +321,8 @@ def host_detail(request, pk):
         "sensores": sensores,
         "diff": diff,
         "resumo_estabilidade": resumo_estabilidade,
+        "grafico_dados": grafico_dados,
+        "uptime_percentual": uptime_percentual,
     })
 
 
