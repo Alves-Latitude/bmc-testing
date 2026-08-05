@@ -160,10 +160,14 @@
     const coresPontos = dados.map((d) => cores[d.status] || "#6e7681");
     const tempos = dados.map((d) => d.tempo);
 
-    Chart.defaults.color = "#8b949e";
-    Chart.defaults.borderColor = "#2a323c";
+    function corVar(nome) {
+        return getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
+    }
 
-    new Chart(document.getElementById("grafico-status"), {
+    Chart.defaults.color = corVar("--text-muted");
+    Chart.defaults.borderColor = corVar("--border-color");
+
+    const graficoStatus = new Chart(document.getElementById("grafico-status"), {
         type: "line",
         data: {
             labels: labels,
@@ -196,19 +200,20 @@
                     max: 3.5,
                     ticks: {
                         stepSize: 1,
+                        color: corVar("--text-muted"),
                         callback: (valor) => rotulosEixo[valor] ?? "",
                     },
-                    grid: { color: "#1c232c" },
+                    grid: { color: corVar("--border-color") },
                 },
                 x: {
                     grid: { display: false },
-                    ticks: { maxTicksLimit: 10 },
+                    ticks: { maxTicksLimit: 10, color: corVar("--text-muted") },
                 },
             },
         },
     });
 
-    new Chart(document.getElementById("grafico-tempo"), {
+    const graficoTempo = new Chart(document.getElementById("grafico-tempo"), {
         type: "line",
         data: {
             labels: labels,
@@ -228,10 +233,25 @@
             responsive: true,
             plugins: { legend: { display: false } },
             scales: {
-                y: { beginAtZero: true, grid: { color: "#1c232c" } },
-                x: { grid: { display: false }, ticks: { maxTicksLimit: 10 } },
+                y: { beginAtZero: true, ticks: { color: corVar("--text-muted") }, grid: { color: corVar("--border-color") } },
+                x: { grid: { display: false }, ticks: { maxTicksLimit: 10, color: corVar("--text-muted") } },
             },
         },
+    });
+
+    window.addEventListener("temamudou", function () {
+        const corTexto = corVar("--text-muted");
+        const corBorda = corVar("--border-color");
+        Chart.defaults.color = corTexto;
+        Chart.defaults.borderColor = corBorda;
+
+        [graficoStatus, graficoTempo].forEach(function (g) {
+            g.options.scales.x.ticks.color = corTexto;
+            g.options.scales.y.ticks.color = corTexto;
+            g.options.scales.x.grid.color = corBorda;
+            g.options.scales.y.grid.color = corBorda;
+            g.update();
+        });
     });
 })();
 </script>

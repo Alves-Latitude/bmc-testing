@@ -13,6 +13,21 @@
     --led-inacessivel: #6e7681;
 }
 
+[data-theme="light"] {
+    --bg-base: #f6f8fa;
+    --bg-panel: #ffffff;
+    --bg-panel-alt: #eef1f4;
+    --border-color: #d0d7de;
+    --text-primary: #1f2328;
+    --text-muted: #57606a;
+    --accent-blue: #0969da;
+
+    --led-ok: #1a7f37;
+    --led-alerta: #9a6700;
+    --led-critico: #cf222e;
+    --led-inacessivel: #57606a;
+}
+
 * { box-sizing: border-box; }
 
 body {
@@ -20,7 +35,27 @@ body {
     color: var(--text-primary);
     font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
     margin: 0;
+    transition: background-color 0.2s ease, color 0.2s ease;
 }
+
+.botao-tema {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    margin-left: 10px;
+}
+.botao-tema:hover { color: var(--text-primary); background: var(--bg-panel-alt); }
+.botao-tema svg { width: 16px; height: 16px; }
+.botao-tema .icone-sol { display: none; }
+[data-theme="light"] .botao-tema .icone-lua { display: none; }
+[data-theme="light"] .botao-tema .icone-sol { display: block; }
 
 a { color: var(--accent-blue); text-decoration: none; }
 a:hover { text-decoration: underline; }
